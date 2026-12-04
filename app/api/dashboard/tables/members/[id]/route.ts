@@ -10,7 +10,8 @@ export async function PATCH(request: NextRequest, context: RouteContext<"/api/da
   const dashboard = await getDashboardContext();
   if (!dashboard) return unauthorized();
   const { supabase } = dashboard;
-  const { data, error } = await supabase.from("guest_members").update({ table_id: tableId }).eq("id", memberId).select("id, guest_id, name, table_id").single();
+  const column = body.list === "confirmed" ? "confirmed_table_id" : "table_id";
+  const { data, error } = await supabase.from("guest_members").update({ [column]: tableId }).eq("id", memberId).select("id, guest_id, name, table_id, confirmed_table_id").single();
   if (error) {
     const message = error.message.includes("No hay suficientes puestos") ? "No hay suficientes puestos en esta mesa" : error.message;
     return Response.json({ error: message }, { status: message === "No hay suficientes puestos en esta mesa" ? 409 : 500 });

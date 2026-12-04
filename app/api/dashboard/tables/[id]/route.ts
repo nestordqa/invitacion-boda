@@ -25,6 +25,9 @@ export async function DELETE(_request: NextRequest, context: RouteContext<"/api/
   const { error: membersError } = await supabase.from("guest_members").update({ table_id: null }).eq("table_id", tableId);
   if (membersError) return Response.json({ error: membersError.message }, { status: 500 });
 
+  const { error: confirmedMembersError } = await supabase.from("guest_members").update({ confirmed_table_id: null }).eq("confirmed_table_id", tableId);
+  if (confirmedMembersError) return Response.json({ error: confirmedMembersError.message }, { status: 500 });
+
   const { error: legacyGuestsError } = await supabase.from("guests").update({ table_id: null }).eq("table_id", tableId);
   if (legacyGuestsError) return Response.json({ error: legacyGuestsError.message }, { status: 500 });
 

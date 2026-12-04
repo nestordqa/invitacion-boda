@@ -27,7 +27,10 @@ type Member = {
 
 type Table = { id: number; name: string; created_at: string; members: Member[] };
 
+type ListType = "all" | "confirmed";
+
 const CAPACITY = 10;
+const LIST_STORAGE_KEY = "tables-dashboard-list";
 
 function isPrimaryMember(member: Member) {
   return Boolean(member.guest && member.name.trim().toLocaleLowerCase() === member.guest.name.trim().toLocaleLowerCase());
@@ -64,12 +67,14 @@ export function TablesDashboard({ coupleNames }: { coupleNames: string }) {
   const [selectedInvitationId, setSelectedInvitationId] = useState("");
   const [editingTable, setEditingTable] = useState<Table | null>(null);
   const [search, setSearch] = useState("");
+  const [list, setList] = useState<ListType | null>(null);
 
-  async function loadTables() {
+  async function loadTables(currentList: ListType | null = list) {
+    if (!currentList) return;
     setIsLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/dashboard/tables");
+      const response = await fetch(`/api/dashboard/tables?list=${currentList}`);
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudieron cargar las mesas.");
       setTables(result.tables);
@@ -82,7 +87,25 @@ export function TablesDashboard({ coupleNames }: { coupleNames: string }) {
     }
   }
 
-  useEffect(() => { queueMicrotask(() => void loadTables()); }, []);
+  useEffect(() => {
+    queueMicrotask(() => setList(window.localStorage.getItem(LIST_STORAGE_KEY) === "confirmed" ? "confirmed" : "all"));
+  }, []);
+
+  useEffect(() => {
+    if (!list) return;
+    window.localStorage.setItem(LIST_STORAGE_KEY, list);
+    queueMicrotask(() => void loadTables(list));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list]);
+
+  function changeList(nextList: ListType) {
+    if (nextList === list) return;
+    setEditingTable(null);
+    setTableName("");
+    setSelectedInvitationId("");
+    setSearch("");
+    setList(nextList);
+  }
 
   async function saveTable(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -92,7 +115,7 @@ export function TablesDashboard({ coupleNames }: { coupleNames: string }) {
       const response = await fetch(editingTable ? `/api/dashboard/tables/${editingTable.id}` : "/api/dashboard/tables", {
         method: editingTable ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: tableName }),
+        body: JSON.stringify({ name: tableName, list }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo guardar la mesa.");
@@ -148,7 +171,7 @@ export function TablesDashboard({ coupleNames }: { coupleNames: string }) {
     const response = await fetch(`/api/dashboard/tables/members/${member.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ table_id: tableId }),
+      body: JSON.stringify({ table_id: tableId, list }),
     });
     const result = await response.json();
     if (!response.ok) {
@@ -171,6 +194,7 @@ export function TablesDashboard({ coupleNames }: { coupleNames: string }) {
   const registeredSeats = tables.reduce((total, table) => total + tableStats(table, allMembers).seats, 0) + unassigned.reduce((total, member) => total + memberSeats(member, allMembers), 0);
 
   return <main className="min-h-screen bg-[#f6f3ec] px-4 py-8 text-[#24332e] sm:px-8 lg:px-12"><div className="mx-auto max-w-375"><DashboardNav active="tables" /><header className="flex flex-col gap-5 border-b border-[#24332e]/15 pb-7 sm:flex-row sm:items-end sm:justify-between"><div><p className="font-serif text-sm uppercase tracking-[0.2em] text-[#a04d34]">{coupleNames}</p><h1 className="mt-1 font-serif text-4xl font-medium">Organización de mesas</h1><p className="mt-2 text-sm text-[#24332e]/65">Registra a cada persona de una invitación y así­gnala a una mesa distinta.</p></div><form onSubmit={saveTable} className="flex gap-2"><input required value={tableName} onChange={(event) => setTableName(event.target.value)} placeholder={editingTable ? "Nombre de la mesa" : "Nueva mesa"} className="min-h-11 w-40 rounded-lg border border-[#24332e]/20 bg-[#fbfaf6] transition-colors focus:bg-white px-3 text-sm outline-none focus:border-[#a04d34] sm:w-52" /><button disabled={isSubmitting} className="inline-flex min-h-11 rounded-lg items-center gap-2 bg-[#24332e] px-4 text-sm font-medium text-white disabled:opacity-50">{editingTable ? <Pencil className="size-4" /> : <Plus className="size-4" />}{editingTable ? "Guardar" : "Crear mesa"}</button>{editingTable && <button type="button" onClick={() => { setEditingTable(null); setTableName(""); }} aria-label="Cancelar ediciÃ³n" className="inline-flex size-11 items-center justify-center border border-[#24332e]/20"><X className="size-4" /></button>}</form></header>
+    <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-[#24332e]/10 bg-white p-4 shadow-[0_12px_32px_-24px_rgba(36,51,46,0.45)] sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-medium">Lista de organización</p><p className="mt-0.5 text-xs text-[#24332e]/60">{list === "confirmed" ? "Solo invitados que ya confirmaron. Esta distribución se guarda por separado." : "Todos los invitados considerados para asistir. Esta distribución se guarda por separado."}</p></div><div role="radiogroup" aria-label="Lista de organización" className="inline-flex rounded-lg border border-[#24332e]/20 bg-[#fbfaf6] p-1">{([["all", "Todos"], ["confirmed", "Solo confirmados"]] as const).map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={list === value} onClick={() => changeList(value)} className={`min-h-9 rounded-md px-4 text-sm font-medium transition-colors ${list === value ? "bg-[#24332e] text-white" : "text-[#24332e]/70 hover:bg-[#e8eee8]"}`}>{label}</button>)}</div></div>
     {error && <p className="mt-5 rounded-lg border border-[#a04d34]/25 bg-[#fce9df] px-4 py-3 text-sm text-[#822f20]" role="alert">{error}</p>}
     {capacityError && <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#24332e]/45 px-4" role="dialog" aria-modal="true" aria-labelledby="capacity-error-title"><div className="w-full max-w-md border border-[#24332e]/15 rounded-2xl bg-[#f6f3ec] p-6 shadow-xl"><h2 id="capacity-error-title" className="font-serif text-2xl">Mesa llena</h2><p className="mt-2 text-sm text-[#24332e]/75">No hay suficientes puestos en esta mesa.</p><button type="button" onClick={() => setCapacityError(false)} className="mt-5 min-h-11 bg-[#24332e] px-4 text-sm font-medium text-white">Entendido</button></div></div>}
     <section className="mt-6 rounded-2xl border border-[#24332e]/10 bg-white shadow-[0_12px_32px_-24px_rgba(36,51,46,0.45)] p-5"><div className="flex items-start gap-3"><Users className="mt-1 size-5 text-[#a04d34]" /><div><h2 className="font-serif text-2xl">Registrar persona</h2><p className="mt-1 text-sm text-[#24332e]/65">Una invitación con varios pases puede distribuirse entre distintas mesas.</p></div></div><form onSubmit={addMember} className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"><select required value={selectedInvitationId} onChange={(event) => setSelectedInvitationId(event.target.value)} className="min-h-11 rounded-lg border border-[#24332e]/20 bg-[#fbfaf6] transition-colors focus:bg-white px-3 text-sm outline-none focus:border-[#a04d34]"><option value="">Seleccionar invitación</option>{invitations.filter((invitation) => invitation.registeredMembers < invitation.passes_number).map((invitation) => <option key={invitation.id} value={invitation.id}>{invitation.name} ({invitation.passes_number - invitation.registeredMembers} por registrar)</option>)}</select><input required value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Nombre de la persona" className="min-h-11 rounded-lg border border-[#24332e]/20 bg-[#fbfaf6] transition-colors focus:bg-white px-3 text-sm outline-none focus:border-[#a04d34]" /><button disabled={isSubmitting} className="inline-flex min-h-11 rounded-lg items-center justify-center gap-2 bg-[#a04d34] px-4 text-sm font-medium text-white disabled:opacity-50"><Plus className="size-4" />Agregar persona</button></form></section>
